@@ -85,7 +85,7 @@ Admin role is derived from the filesystem — a collection admin is any member w
 ## Prerequisites
 
 - agent-index-core 3.32.0 or later (the core permission-changes procedure applies every access change; My Drive member spaces)
-- Filesystem adapter with contract 2.0.0 support and ID-anchor addressing (gdrive adapter 2.5.0+): `aifs_get_permissions`, `aifs_search`, revision-aware `aifs_write`. Members never call the sharing operations directly — the core procedure does, after the person confirms.
+- Filesystem adapter with contract 2.0.0 support (adapter gdrive 2.12.0+ / onedrive 2.8.0+): `aifs_get_permissions`, `aifs_search`, revision-aware `aifs_write`. Members never call the sharing operations directly — the core procedure does, after the person confirms.
 - An org-level all-members Google Group defined in `org-config.json` (`remote_filesystem.connection.all_members_group`)
 
 ## Lifecycle

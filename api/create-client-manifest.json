@@ -3,8 +3,8 @@
   "type": "task",
   "display_name": "Create Client",
   "collection": "client-intelligence",
-  "collection_version": "2.4.3",
-  "version": "2.4.1",
+  "collection_version": "2.5.0",
+  "version": "2.5.0",
   "eol_date": null,
   "eol_warning_days": 60,
   "stateful": false,
@@ -22,7 +22,7 @@
     ]
   },
   "external_dependencies": [
-    "Remote filesystem access (adapter 2.5.0+ — ID-anchor addressing)"
+    "Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)"
   ],
   "optional_external_dependencies": [],
   "reads_from": "/shared/client-intelligence/, id:{member_folder_id}/clients/",

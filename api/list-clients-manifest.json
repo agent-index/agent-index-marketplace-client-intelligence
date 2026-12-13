@@ -3,8 +3,8 @@
   "type": "task",
   "display_name": "List Clients",
   "collection": "client-intelligence",
-  "collection_version": "2.4.3",
-  "version": "2.1.2",
+  "collection_version": "2.5.0",
+  "version": "2.2.0",
   "eol_date": null,
   "eol_warning_days": 60,
   "stateful": false,
@@ -19,7 +19,7 @@
     "tasks": []
   },
   "external_dependencies": [
-    "Remote filesystem access (adapter 2.5.0+)"
+    "Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)"
   ],
   "optional_external_dependencies": [
     "brand-book capability (get-template/get-element/get-brand-guidelines) — branded interactive view + standalone exports; degrades to markdown table when absent"

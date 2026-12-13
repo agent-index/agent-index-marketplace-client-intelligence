@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.5.0] — <RELEASE_DATE> — plain paths and an unreadable org-config reported
+
+**MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`). Part of the core 4.3.0 release batch (plain-path cleanup, CI-025 follow-up).
+
+### Upgrade
+- **Deploy the filesystem adapter first: this release needs gdrive 2.12.0 / onedrive 2.8.0. Orgs on an older adapter can't install, upgrade or publish it; members on an older adapter get it once their adapter is updated.** (`@ai:edit-org` → Update adapter bundle; core 4.2.0 already requires this adapter.)
+
+### Changed
+- **Org locations by plain path on every backend.** add-admin 2.2.0 and remove-admin 2.2.0 read the members registry by `/members-registry.json`; client-brief 1.1.0, list-clients 2.2.0 and view-client 2.4.0 read the brand-book provider from `/{provider_collection}`; the collection setup 1.1.1 reads `/org-config.json` and `/members-registry.json`. The id-anchor reads, the per-backend instructions and the finding 63 citations are removed.
+- **Adapter check.** Every member task that reads the org (add-admin, remove-admin, client-brief, create-client 2.5.0, delete-client 2.1.0, edit-client 2.4.0, grant-permission 2.5.0, list-clients, revoke-permission 2.2.0, transition-client 2.2.0, view-client, view-permissions 2.1.0) first reads the local `mcp-servers/filesystem/adapter.json` and, below gdrive 2.12.0 / onedrive 2.8.0 or when the file can't be read, stops before any org read with "This needs a newer filesystem adapter than this computer has … Say `@ai:update` to install the one your org has published."
+- **Private clients on Google Drive.** view-client, edit-client and view-permissions 2.1.0 (its live permission read) open a private client by the drive-qualified id only on OneDrive when the pointer's `item_drive_id` is non-null; on Google Drive they always use the bare id (the adapter has no qualified form, and since gdrive 2.11.4 a client in a member space on the org Shared Drive carries a non-null `item_drive_id`, which made the qualified read fail). On OneDrive, view-permissions now reads permissions at the qualified address, so a grantee sees the live grants instead of the floor view.
+- Member-owned client folders stay addressed by id: each such line carries a reviewed `check22-allow:owned-content` marker, or its file declares `check22-owned-ids: client_folder_id location.folder_id old_folder_id` (developer preflight Check 22). The frontmatter `reads_from` / `writes_to` of delete-client, edit-client, view-client and view-permissions (and their manifests) name the folder `id:{location.folder_id}/`, as their bodies do.
+
+### Fixed
+- **An unreadable org-config is reported, not treated as "no brand book" (O13).** client-brief, list-clients and view-client (and the authoring copy `internal/resolve-brand.md`) say "I couldn't read your org's settings (`org-config.json`: {error code}: {short message}), so I can't tell whether your org has a brand book set up …" and let the member try again or continue without branding ("Produced without branding because your org's settings couldn't be read ({error code})."). An org with no brand-book provider still gets "Brand styling not configured — install and register a brand-book provider to enable it." Other brand failures still degrade to unbranded output.
+
 ## [2.4.3] — 2026-10-17 — standards.md citations re-pointed
 
 Pairs with core 4.1.0 (CI-013, client-intelligence#1 by Kallista Salak): add-admin 2.1.2, client-brief 1.0.3, create-client 2.4.1, delete-client 2.0.1, list-clients 2.1.2, remove-admin 2.1.2, view-client 2.3.2 and the collection setup cite core `runtime-reference.md` instead of the retired `standards.md`. No behaviour change.
