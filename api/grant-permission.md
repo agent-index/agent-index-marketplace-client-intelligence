@@ -1,7 +1,7 @@
 ---
 name: grant-permission
 type: task
-version: 2.4.0
+version: 2.5.0
 collection: client-intelligence
 description: Grant access on a PRIVATE-tier client to a member — share (reader) or collaborator (read+write). Owner-only — the grant is a Drive permission on a folder the owner owns in their own My Drive, applied through the core permission-changes procedure with the owner confirming the exact change. Org-public clients have uniform access by design; this task explains and offers transition-client instead.
 stateful: false
@@ -11,10 +11,12 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 reads_from: "/shared/client-intelligence/public-index/, id:{member_folder_id}/clients/"
 writes_to: "/shared/client-intelligence/public-index/"
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -36,6 +38,10 @@ On an **org-public** client this task does not apply: access is uniform for all 
 - Pointer `scope` updated at `/shared/client-intelligence/public-index/instances/{slug}.json`.
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Pre-flight
 
@@ -69,7 +75,7 @@ The owner sees the exact table and confirms it, and the grant is verified.
 
 ### Step 6: Update the pointer
 
-Recompute the pointer's `scope` from a **fresh** `aifs_get_permissions({path: "id:{location.folder_id}"})` read — not from the change you intended: take the explicit grants, exclude the owner, and map `writer` → `collaborators`, `reader`/`commenter` → `readers`. Overwrite `scope` with the object form `{"readers": [...], "collaborators": [...]}` (it replaces bare `"private"` on first grant). This also corrects a stale pointer. `last_updated` refreshed. **If the pointer's `location` lacks `item_drive_id`** (a pre-C.1.3 client), `aifs_stat("id:{location.folder_id}")` once and write the returned `drive_id` into `location.item_drive_id` — without it the grantee on OneDrive can discover the client but not open it (C.1.3 `crossdriveread`: the recipient opens via `id:{item_drive_id}:{folder_id}/...`). If the row was `applied` (not `skipped_noop`), append a `permission_granted` event to the client's `changelog.json` (`id:{folder_id}/changelog.json`).
+Recompute the pointer's `scope` from a **fresh** `aifs_get_permissions({path: "id:{location.folder_id}"})` read — not from the change you intended: take the explicit grants, exclude the owner, and map `writer` → `collaborators`, `reader`/`commenter` → `readers`. Overwrite `scope` with the object form `{"readers": [...], "collaborators": [...]}` (it replaces bare `"private"` on first grant). This also corrects a stale pointer. `last_updated` refreshed. **If the pointer's `location` lacks `item_drive_id`** (a pre-C.1.3 client), `aifs_stat("id:{location.folder_id}")` once and write the returned `drive_id` into `location.item_drive_id` — without it the grantee on OneDrive can discover the client but not open it (C.1.3 `crossdriveread`: on OneDrive the recipient opens via `id:{item_drive_id}:{folder_id}/...`). If the row was `applied` (not `skipped_noop`), append a `permission_granted` event to the client's `changelog.json` (`id:{folder_id}/changelog.json`). <!-- check22-allow:owned-content -->
 
 ### Step 7: Confirm
 
@@ -88,7 +94,7 @@ Recompute the pointer's `scope` from a **fresh** `aifs_get_permissions({path: "i
 
 ### Edge Cases
 
-- Pointer exists but `aifs_stat("id:{folder_id}")` fails for the owner → folder moved/deleted outside agent-index; surface and suggest `@ai:list-clients` reconcile.
+- Pointer exists but `aifs_stat("id:{folder_id}")` fails for the owner → folder moved/deleted outside agent-index; surface and suggest `@ai:list-clients` reconcile. <!-- check22-allow:owned-content -->
 - Owner declines the table → nothing granted, nothing written; say so.
 - Pointer `scope` already lists the target at the requested level → not a shortcut; run Steps 4–6 anyway (the procedure reports `skipped_noop` if Drive agrees, and Step 6 reconciles the pointer either way).
 - Address the backend rejects (typo, or the Workspace blocks external sharing) → the row is `failed` with the reason; relay it.

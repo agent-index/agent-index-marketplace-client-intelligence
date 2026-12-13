@@ -1,7 +1,7 @@
 ---
 name: view-client
 type: task
-version: 2.3.2
+version: 2.4.0
 collection: client-intelligence
 description: Member-facing read task that displays a client's full data and recent changelog. Tier-resolved via the universal-floor pointer — org-public clients read from the commons; private clients read from the owner's space by folder ID (succeeds only for the owner and grantees). Callers without access get the floor view (name, owner, tier) plus how to ask the owner. When a brand-book provider supplies the `client-profile` template, renders a branded, interactive Cowork profile (with Edit / Manage access / Generate brief / Change visibility / Archive) by default; otherwise renders the plain record. Can export the profile to a standalone HTML / PDF / Word artifact on request.
 stateful: false
@@ -11,12 +11,14 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 optional_capabilities:
   - "brand-book (get-template/get-element/get-brand-guidelines) — enables the branded interactive profile and standalone exports; degrades to the plain record when absent. Resolution is inlined in Step 4 (members can't read /internal/ at runtime — int4)."
-reads_from: "/shared/client-intelligence/public-index/, /shared/client-intelligence/instances/, id:{folder_id}/"
+reads_from: "/shared/client-intelligence/public-index/, /shared/client-intelligence/instances/, id:{location.folder_id}/"
 writes_to: null
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -24,10 +26,14 @@ View Client renders a client's full record: template fields, extension fields, m
 
 1. Resolve the client via its pointer at `/shared/client-intelligence/public-index/instances/{slug}.json`.
 2. `org_public` → read `instance.json` + `changelog.json` from `location.path` (every member can).
-3. Private → read via the cross-drive anchor `id:{location.item_drive_id}:{location.folder_id}/...` when the pointer carries `item_drive_id` (a private client lives on the owner's drive — C.1.3 `crossdriveread`), falling back to the bare `id:{location.folder_id}/...` only for older pointers that predate it and for the caller's OWN clients on their own drive. The qualified form is what lets a grantee on OneDrive open a client the owner shared to them — a bare anchor would resolve against the *caller's* drive and 404 even with the grant present; on gdrive the bare anchor already reaches shared items, so the qualified form is OneDrive parity and harmless there. This succeeds for the owner and anyone the owner has granted; for everyone else Drive returns ACCESS_DENIED — which IS the floor working: render the pointer's name/owner/template/status and say *"`{name}` is private to {owner}. Ask them to share it (granting is owner-run: `@ai:grant-permission`)."* Never fall back to an external connector on a 404 — repair `item_drive_id` instead (core `CLAUDE.md` § "Reads go through aifs only").
+3. Private → read by the `id:` address the pointer gives (a private client lives on the owner's drive — C.1.3 `crossdriveread`): on OneDrive the qualified `id:{location.item_drive_id}:{location.folder_id}/...` when `item_drive_id` is non-null, else the bare `id:{location.folder_id}/...` (an older pointer that predates it, or the caller's OWN client on their own drive); on Google Drive always the bare `id:{location.folder_id}/...` (the adapter has no qualified form). The qualified form is what lets a grantee on OneDrive open a client the owner shared to them — a bare anchor would resolve against the *caller's* drive and 404 even with the grant present. This succeeds for the owner and anyone the owner has granted; for everyone else Drive returns ACCESS_DENIED — which IS the floor working: render the pointer's name/owner/template/status and say *"`{name}` is private to {owner}. Ask them to share it (granting is owner-run: `@ai:grant-permission`)."* Never fall back to an external connector on a 404 — repair `item_drive_id` instead (core `CLAUDE.md` § "Reads go through aifs only").
 4. `archived` / `archived-moved-private` statuses → say so; for moved stubs, follow the pointer to the current location instead of rendering the stub.
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Pre-flight
 
@@ -45,13 +51,16 @@ Per the rules above. Read `instance.json` fully; read `changelog.json` and take 
 
 Inlined (members can't read `/internal/` at runtime — bug 20260608 int4; `/internal/resolve-brand.md` is authoring docs only):
 
-1. **Find the provider.** `aifs_read("/org-config.json")` → `capability_providers["brand-book"].providers`. Empty/absent/multiple → **no brand**: go to Step 5b (plain record) with a one-line notice.
-2. **Provider read base (id-anchored).** Provider collection in `installed_collections[]`; `base = "id:{folder_id}"` if present else `/{provider_collection}`; on OneDrive always `/{provider_collection}` (core `runtime-reference.md` § "Addressing: Owned Content and Sharing", finding 63). `brand_book_version` = the provider's registry `capability_version`.
+1. **Find the provider.** `aifs_read("/org-config.json")` → `capability_providers["brand-book"].providers`.
+   - **Read fails or isn't valid JSON** → *org-config unreadable*. (`NOT_AUTHENTICATED` is handled by CLAUDE.md's re-authentication rule first; only if that doesn't recover does this message apply.) Stop brand resolution and ask: "I couldn't read your org's settings (`org-config.json`: {error code}: {short message}), so I can't tell whether your org has a brand book set up. Try again in a moment, or I can produce this client record without branding now. Which would you like?" *Try again* → read once more and continue from this item; *without branding* → the Step 5b plain record, with the notice "Produced without branding because your org's settings couldn't be read ({error code})."
+   - **Read succeeds, `capability_providers["brand-book"].providers` absent or empty** → **no brand**: go to Step 5b (plain record) with the notice "Brand styling not configured — install and register a brand-book provider to enable it."
+   - Multiple → **no brand**: go to Step 5b (plain record) with a one-line notice.
+2. **Provider read base.** `base = "/{provider_collection}"`. `brand_book_version` = the provider's registry `capability_version`.
 3. **Fetch once (read-only ops from `{base}/api/...`):** `get-template("client-profile", "html")` — `client-profile` is THIS collection's record artifact type; whatever brand template the org published under that name is used (`found:false`/failure → Step 5b). For **each element named in the returned template's `sections`** (no hardcoded element names): `get-element(name, "html")` (tokens resolve against `/shared/brand-book/tokens/*`); per-element `found:false`/`rendering_missing` → native default for that element.
 4. **Personal-element precedence** as elsewhere (optional → personal wins; required → org wins except where org-undefined).
 5. **Slot value.** `client-logo` for the header badge comes from the instance's `branding/` read at the client's tier; absent → initials badge.
 
-**Failure rule:** any failure degrades to Step 5b — brand resolution never blocks the view.
+**Failure rule:** any failure in steps 2–5 (corrupt provider files, missing ops, an unreadable provider file) degrades to unbranded composition (Step 5b) with a specific notice; brand resolution never blocks or fails the artifact. An unreadable org-config (step 1) is not a brand failure: it is reported and the member chooses (above).
 
 ### Step 5a: Render — branded interactive profile (default in Cowork)
 
@@ -87,7 +96,7 @@ If the member asks to export/save the profile: render the same composition to th
 ### Edge Cases
 
 - Pointer exists, org-public `instance.json` missing → data-integrity warning (matches list-clients' integrity pass); suggest admin review.
-- Pointer exists, private `id:{folder_id}` read fails FOR THE OWNER → folder moved/deleted outside agent-index; surface plainly and suggest the integrity pass.
+- Pointer exists, private `id:{folder_id}` read fails FOR THE OWNER → folder moved/deleted outside agent-index; surface plainly and suggest the integrity pass. <!-- check22-allow:owned-content -->
 - Changelog unparseable → render instance data + a changelog warning; never block the view.
 - Multiple name matches → ask for the slug (names aren't unique; creation's duplicate check is informational).
 - `archived` status → render with the marker: *"Archived. To unarchive: `@ai:edit-client {slug}`, reset status to active."*

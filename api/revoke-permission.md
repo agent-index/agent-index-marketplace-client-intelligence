@@ -1,7 +1,7 @@
 ---
 name: revoke-permission
 type: task
-version: 2.1.0
+version: 2.2.0
 collection: client-intelligence
 description: Revoke a member's access on a PRIVATE-tier client — symmetric inverse of grant-permission. Owner-only; the unshare goes through the core permission-changes procedure with the owner confirming, and the pointer scope is updated only after verification. Org-public clients have uniform access; revocation there means transitioning the client private first.
 stateful: false
@@ -11,10 +11,12 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 reads_from: "/shared/client-intelligence/public-index/, id:{member_folder_id}/clients/"
 writes_to: "/shared/client-intelligence/public-index/"
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -30,6 +32,10 @@ On an **org-public** client: uniform access means there is nothing to revoke per
 - **`member`** (required) — who to revoke; resolved against `members-registry.json`, or the email address they were granted under (people outside the org can hold grants).
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Pre-flight
 
@@ -63,7 +69,7 @@ The owner confirms the removal individually, and it's verified.
 
 ### Step 5: Update the pointer + changelog
 
-Re-read `aifs_get_permissions("id:{folder_id}")` and set `readers`/`collaborators` to the explicit grants actually in effect (excluding the owner). If none remain, set `scope: "private"`. Refresh `last_updated`. Only when the row was `applied`, append `permission_revoked` to `id:{folder_id}/changelog.json`.
+Re-read `aifs_get_permissions("id:{folder_id}")` and set `readers`/`collaborators` to the explicit grants actually in effect (excluding the owner). If none remain, set `scope: "private"`. Refresh `last_updated`. Only when the row was `applied`, append `permission_revoked` to `id:{folder_id}/changelog.json`. <!-- check22-allow:owned-content -->
 
 ### Step 6: Confirm
 

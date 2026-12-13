@@ -1,7 +1,7 @@
 ---
 name: transition-client
 type: task
-version: 2.1.0
+version: 2.2.0
 collection: client-intelligence
 description: Move a client between visibility tiers. Private → org-public copies the instance into the org commons (uniform access; the org gains custody). Org-public → private copies it into the owner's own My Drive and leaves an archived marker in the commons (members cannot delete /shared content — and going private does not un-publish what the org already saw). Owner-only; the universal-floor pointer is overwritten to match.
 stateful: false
@@ -11,10 +11,12 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 reads_from: "/shared/client-intelligence/, id:{member_folder_id}/clients/"
 writes_to: "/shared/client-intelligence/, id:{member_folder_id}/clients/"
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -32,6 +34,10 @@ Owner-only in both directions (`owner_hash` on the pointer). For org-public clie
 - **`direction`** — inferred from the current tier; confirmed with the member.
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Pre-flight + resolve
 
@@ -63,7 +69,7 @@ No writes before explicit confirmation.
 1. Read every file under `/shared/client-intelligence/instances/{slug}/`.
 2. Write each to `id:{member_folder_id}/clients/{slug}/`; `aifs_stat` the folder → `client_folder_id` **and `drive_id`** (the owner's drive — needed for C.1.3 `crossdriveread`).
 3. Update the private `instance.json`: `"visibility": "private"`. Append a `transitioned_to_private` changelog event.
-4. **Overwrite the pointer:** `scope: "private"`, `location: {"folder_id": client_folder_id, "item_drive_id": drive_id}`, `last_updated`. Always write `item_drive_id` — without it a later grantee on OneDrive can discover the client but not open it (readers open via `id:{item_drive_id}:{folder_id}/...`).
+4. **Overwrite the pointer:** `scope: "private"`, `location: {"folder_id": client_folder_id, "item_drive_id": drive_id}`, `last_updated`. Always write `item_drive_id` — without it a later grantee on OneDrive can discover the client but not open it (on OneDrive readers open via `id:{item_drive_id}:{folder_id}/...`).
 5. **Archive the commons original** (cannot delete): overwrite its `instance.json` with the stub `{"slug", "name", "status": "archived-moved-private", "moved": "{ISO}", "see": "public-index pointer"}` and append a final changelog event. `list-clients` filters this status; `view-client` on the stub redirects via the pointer.
 
 ### Step 4: Confirm

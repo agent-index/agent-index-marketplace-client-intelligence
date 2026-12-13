@@ -1,7 +1,7 @@
 ---
 name: create-client
 type: task
-version: 2.4.1
+version: 2.5.0
 collection: client-intelligence
 description: Member-facing task to create a new client instance from a template. Interviews the member for template-defined field values, optional extension fields, and a client name, then asks the visibility question — private (default; stored in the member's own My Drive, shareable per-person later) or org-public (stored in the org commons under /shared, uniformly accessible to all members). Writes the instance, the universal-floor pointer, and the initial changelog. Private-tier per-creation grants go through the core permission-changes procedure with the owner confirming the exact changes.
 stateful: false
@@ -13,10 +13,12 @@ dependencies:
     - list-templates
     - view-template
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+ — ID-anchor addressing)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 reads_from: "/shared/client-intelligence/, id:{member_folder_id}/clients/"
 writes_to: "id:{member_folder_id}/clients/, /shared/client-intelligence/"
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -51,6 +53,10 @@ Both:
 - `/shared/client-intelligence/public-index/instances/{slug}.json` — universal-floor pointer
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Pre-flight
 

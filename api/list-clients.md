@@ -1,7 +1,7 @@
 ---
 name: list-clients
 type: task
-version: 2.1.2
+version: 2.2.0
 collection: client-intelligence
 description: Member-facing read task that renders the org-wide client directory from the universal-floor pointer index. Every client's name, owner, tier, and status are visible to all members; data access is shown per the pointer's scope — mine / shared-with-me / org-public / name-only. Pointer-driven; no per-instance probing required. When a brand-book provider supplies the `client-list` template, renders a branded, interactive Cowork directory (cards with Add/Edit/Archive) by default; otherwise renders the markdown table. Can export the directory to a standalone HTML / PDF / Word artifact on request.
 stateful: false
@@ -11,12 +11,14 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 optional_capabilities:
   - "brand-book (get-template/get-element/get-brand-guidelines) — enables the branded interactive directory view and standalone exports; degrades to the markdown table when absent (see /internal/resolve-brand.md)"
 reads_from: "/shared/client-intelligence/public-index/"
 writes_to: null
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -44,6 +46,10 @@ On request ("export this list", "save the client directory") the directory is re
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
 ### Step 1: Pre-flight
 
 `aifs_auth_status` (re-auth/halt); collection installed check. Read local `member-index.json` for `member_hash` + email.
@@ -64,13 +70,16 @@ As 1.x, plus `filter_tier`. Default hides `archived`/`archived-moved-private`.
 
 Resolution is inlined here rather than referencing `/internal/resolve-brand.md`, because members cannot read collection `/internal/` files at runtime (not synced locally; not path-resolvable on the org remote — bug 20260608 int4). `/internal/resolve-brand.md` remains authoring documentation only. The steps:
 
-1. **Find the provider.** `aifs_read("/org-config.json")` → `capability_providers["brand-book"].providers`. Empty/absent → **no brand**: go to Step 6b (table) with a one-line notice ("Brand styling not configured — install and register a brand-book provider to enable it"). Exactly one → use it. Multiple → V1 isn't configured for multi-provider binding; go to Step 6b unbranded with a notice.
-2. **Resolve the provider's read base (id-anchored, core 3.10.1).** Find the provider collection in `installed_collections[]`; `base = "id:{folder_id}"` if present, else `/{provider_collection}`; on OneDrive `base = "/{provider_collection}"` always (a bare `id:` resolves against your own drive — core `runtime-reference.md` § "Addressing: Owned Content and Sharing", finding 63). `brand_book_version` = the provider's `capability_version` from the registry (authoritative; do NOT name-resolve the provider's collection.json — bug db13).
+1. **Find the provider.** `aifs_read("/org-config.json")` → `capability_providers["brand-book"].providers`.
+   - **Read fails or isn't valid JSON** → *org-config unreadable*. (`NOT_AUTHENTICATED` is handled by CLAUDE.md's re-authentication rule first; only if that doesn't recover does this message apply.) Stop brand resolution and ask: "I couldn't read your org's settings (`org-config.json`: {error code}: {short message}), so I can't tell whether your org has a brand book set up. Try again in a moment, or I can produce this client list without branding now. Which would you like?" *Try again* → read once more and continue from this item; *without branding* → the Step 6b table, with the notice "Produced without branding because your org's settings couldn't be read ({error code})."
+   - **Read succeeds, `capability_providers["brand-book"].providers` absent or empty** → **no brand**: go to Step 6b (table) with a one-line notice ("Brand styling not configured — install and register a brand-book provider to enable it").
+   - Exactly one → use it. Multiple → V1 isn't configured for multi-provider binding; go to Step 6b unbranded with a notice.
+2. **Resolve the provider's read base.** `base = "/{provider_collection}"`. `brand_book_version` = the provider's `capability_version` from the registry (authoritative; do NOT name-resolve the provider's collection.json — bug db13).
 3. **Fetch once (read-only provider ops, executed from `{base}/api/...`):** `get-template("client-list", "html")` — `client-list` is THIS collection's directory artifact type; whatever brand template the org published under that name is used (none, or any failure → Step 6b unbranded). For **each element named in the returned template's `sections`** (the consumer does not hardcode element names): `get-element(name, "html")` (token refs resolve against `/shared/brand-book/tokens/*`); `rendering_missing`/`found:false` on an element → native default for that one element, keep going.
 4. **Personal-element precedence.** Read LOCAL `members/{member_hash}/brand-book/personal/elements/{slug}.json` (native tools): if registry `provider_config.brand_usage == "optional"`, personal overrides org; if `"required"`, org wins and personal applies only to element types the org hasn't defined.
 5. **Item set.** Build from the Step 1–4 rows: each item = `{name, slug, tier, status, owner, access}`. Per-item slot values (`item-logo`) come from the instance's `branding/` when readable at the item's tier; otherwise the card uses initials. Name-only rows are included (floor) but carry no extra data.
 
-**Failure rule:** any failure in steps 1–5 degrades to the Step 6b table with a specific notice — brand resolution never blocks or fails the listing.
+**Failure rule:** any failure in steps 2–5 (corrupt provider files, missing ops, an unreadable provider file) degrades to unbranded composition (the Step 6b table) with a specific notice; brand resolution never blocks or fails the artifact. An unreadable org-config (step 1) is not a brand failure: it is reported and the member chooses (above).
 
 ### Step 6a: Render — branded interactive directory (default in Cowork)
 

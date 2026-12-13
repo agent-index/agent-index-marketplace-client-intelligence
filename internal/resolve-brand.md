@@ -7,7 +7,8 @@
 ### 1. Resolve the provider (single-provider auto-bind, V1)
 
 `aifs_read("/org-config.json")` → `capability_providers["brand-book"].providers`.
-- Absent / empty → **no brand**: proceed UNBRANDED with a one-line notice ("Brand styling not configured — install and register a brand-book provider to enable it."). This is `fallback: skip_with_notice` per our `requires[]` declaration. Done.
+- **Read fails or isn't valid JSON** → *org-config unreadable*. (`NOT_AUTHENTICATED` is handled by CLAUDE.md's re-authentication rule first; only if that doesn't recover does this message apply.) Stop brand resolution and ask: "I couldn't read your org's settings (`org-config.json`: {error code}: {short message}), so I can't tell whether your org has a brand book set up. Try again in a moment, or I can produce this {brief | client list | client record} without branding now. Which would you like?" *Try again* → read once more and continue from this item; *without branding* → compose unbranded (client-brief), the Step 6b table (list-clients) or the Step 5b plain record (view-client), with the notice "Produced without branding because your org's settings couldn't be read ({error code})."
+- **Read succeeds, `capability_providers["brand-book"].providers` absent or empty** → **no brand**: proceed UNBRANDED with a one-line notice ("Brand styling not configured — install and register a brand-book provider to enable it."). This is `fallback: skip_with_notice` per our `requires[]` declaration. Done.
 - Exactly one → use it: note `provider_collection` and `provider_config.brand_usage` (`required` | `optional`).
 - Multiple → V1: surface "Multiple brand-book providers are registered; binding configuration isn't supported yet — using none." Proceed unbranded.
 
@@ -26,10 +27,10 @@ Read LOCAL `members/{member_hash}/brand-book/personal/elements/{slug}.json` (nat
 
 ### 4. Slot values
 
-Slot values come from THIS collection's context — for client-intelligence: the instance's `branding/branding.json` (`client_display_name`) and `branding/client-logo.*`, read with the SAME tier mechanics as the instance itself (org-public path or `id:{folder_id}` anchor). A slot with no value available: if `required: true` in the template → render a clearly-marked placeholder + note; else omit per the template's placement rules.
+Slot values come from THIS collection's context — for client-intelligence: the instance's `branding/branding.json` (`client_display_name`) and `branding/client-logo.*`, read with the SAME tier mechanics as the instance itself (org-public path or `id:{folder_id}` anchor). A slot with no value available: if `required: true` in the template → render a clearly-marked placeholder + note; else omit per the template's placement rules. <!-- check22-allow:owned-content -->
 
 ### 5. Compose, stamp, note
 
 Apply voice to prose, tokens/elements per format, template structure when found. Stamp artifact metadata: `branding: {brand_book_version, brand_usage, composed: <date>}`. Report at the end which parts were branded vs native (one compact line).
 
-**Failure rule:** ANY failure in steps 1–4 (unreadable registry, corrupt provider files, missing ops) degrades to unbranded composition with a specific notice. Brand resolution must never block or fail the artifact.
+**Failure rule:** any failure in steps 2–4 (corrupt provider files, missing ops, an unreadable provider file) degrades to unbranded composition with a specific notice; brand resolution never blocks or fails the artifact. An unreadable org-config (step 1) is not a brand failure: it is reported and the member chooses (above).

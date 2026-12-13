@@ -1,7 +1,7 @@
 ---
 name: delete-client
 type: task
-version: 2.0.1
+version: 2.1.0
 collection: client-intelligence
 description: Archive (default) or remove a client. Soft semantics everywhere members can't delete — org-public archival marks status; the floor entry always survives as the historical record. True deletion exists only where someone actually holds delete power — owners in their own My Drive, admins in the commons. Includes unarchive.
 stateful: false
@@ -11,10 +11,12 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
-reads_from: "/shared/client-intelligence/, id:{folder_id}/"
-writes_to: "/shared/client-intelligence/, id:{folder_id}/"
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
+reads_from: "/shared/client-intelligence/, id:{location.folder_id}/"
+writes_to: "/shared/client-intelligence/, id:{location.folder_id}/"
 ---
+
+<!-- check22-owned-ids: client_folder_id location.folder_id old_folder_id -->
 
 ## About This Task
 
@@ -38,6 +40,10 @@ The 1.x "hard delete" that removed the public-index entry is GONE: the floor rec
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
 ### Step 1: Pre-flight
 
 Auth + installed checks.
@@ -57,7 +63,7 @@ Hard (private owner only): *"Permanently delete `{name}` from your Drive? The da
 
 **Unarchive:** symmetric — `unarchived` event; pointer `status: "active"`.
 
-**Hard (private owner):** append nothing (the log is going with the folder); owner deletes the folder in their own My Drive via `aifs_delete("id:{folder_id}")` (their space — allowed); overwrite the pointer: `status: "deleted"`, `scope: "revoked"`, `location: null`, `last_updated`. Any grants die with the folder.
+**Hard (private owner):** append nothing (the log is going with the folder); owner deletes the folder in their own My Drive via `aifs_delete("id:{folder_id}")` (their space — allowed); overwrite the pointer: `status: "deleted"`, `scope: "revoked"`, `location: null`, `last_updated`. Any grants die with the folder. <!-- check22-allow:owned-content -->
 
 ### Step 5: Confirm to caller
 
